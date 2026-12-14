@@ -1,4 +1,5 @@
 import os
+from datetime import date
 from fastapi import FastAPI, Depends, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
@@ -13,9 +14,14 @@ Base.metadata.create_all(bind=engine)
 app = FastAPI(title="AI Signal Stack Engine")
 
 # Add CORS Middleware to allow Next.js frontend requests
+origins = [
+    "https://ai-signal-stack-engine.vercel.app",
+    "http://localhost:3000",
+]
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=origins,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -24,10 +30,12 @@ app.add_middleware(
 # Initialize Gemini client (automatically reads GEMINI_API_KEY from environment)
 client = genai.Client()
 
+
 # Inline Pydantic Schemas
 class CompanySetupRequest(BaseModel):
     name: str
     url: str
+
 
 class InterviewAnswerRequest(BaseModel):
     company_id: int
@@ -50,7 +58,7 @@ def setup_company(payload: CompanySetupRequest, db: Session = Depends(get_db)):
         "message": "Company registered successfully!",
         "company_id": company.id,
         "name": company.name,
-        "industry": company.industry
+        "industry": company.industry,
     }
 
 
@@ -71,7 +79,7 @@ def submit_interview_answer(payload: InterviewAnswerRequest, db: Session = Depen
             "What are your primary growth and expansion goals for the next 6-12 months?",
             "Are there internal operational bottlenecks slowing down your lead conversions?",
             "How do you currently track customer satisfaction and counselor performance?",
-            "What early warning signals do you need most from a market intelligence system?"
+            "What early warning signals do you need most from a market intelligence system?",
         ]
     else:
         questions = [
@@ -84,7 +92,7 @@ def submit_interview_answer(payload: InterviewAnswerRequest, db: Session = Depen
             "What are your main ARR and customer acquisition goals for this year?",
             "Do you face internal engineering or customer onboarding bottlenecks?",
             "How do you track product usage, churn risk, and customer health?",
-            "What critical market alerts do you need from an intelligence platform?"
+            "What critical market alerts do you need from an intelligence platform?",
         ]
 
     if payload.question_index < 0 or payload.question_index >= len(questions):
@@ -96,7 +104,7 @@ def submit_interview_answer(payload: InterviewAnswerRequest, db: Session = Depen
         db.query(models.InterviewSession)
         .filter(
             models.InterviewSession.company_id == company.id,
-            models.InterviewSession.question_index == payload.question_index
+            models.InterviewSession.question_index == payload.question_index,
         )
         .first()
     )
@@ -108,7 +116,7 @@ def submit_interview_answer(payload: InterviewAnswerRequest, db: Session = Depen
             company_id=company.id,
             question_index=payload.question_index,
             question_text=current_question_text,
-            user_answer=payload.user_answer
+            user_answer=payload.user_answer,
         )
         db.add(session_record)
 
@@ -120,14 +128,14 @@ def submit_interview_answer(payload: InterviewAnswerRequest, db: Session = Depen
             "message": f"Answer recorded for question {payload.question_index}.",
             "completed": False,
             "next_question_index": next_index,
-            "next_question": questions[next_index]
+            "next_question": questions[next_index],
         }
     else:
         return {
             "message": "Interview sequence completed successfully!",
             "completed": True,
             "next_question_index": None,
-            "next_question": None
+            "next_question": None,
         }
 
 
@@ -141,17 +149,29 @@ def generate_signal_stack(company_id: int, db: Session = Depends(get_db)):
         {"category": "Customer", "name": f"{company.name} User Reviews", "url": f"{company.url}/reviews"},
         {"category": "Competitor", "name": "Market Competitor Tracker", "url": "https://competitor-tracker.example.com"},
         {"category": "Market", "name": "Industry Regulatory Feed", "url": "https://regulatory-news.example.com"},
-        {"category": "Internal", "name": "Internal CRM Analytics", "url": "https://internal-metrics.example.com"}
+        {"category": "Internal", "name": "Internal CRM Analytics", "url": "https://internal-metrics.example.com"},
     ]
 
     for src in default_sources:
-        existing = db.query(models.Source).filter(models.Source.company_id == company.id, models.Source.category == src["category"]).first()
+        existing = (
+            db.query(models.Source)
+            .filter(models.Source.company_id == company.id, models.Source.category == src["category"])
+            .first()
+        )
         if not existing:
-            new_source = models.Source(company_id=company.id, category=src["category"], name=src["name"], url=src["url"])
+            new_source = models.Source(
+                company_id=company.id,
+                category=src["category"],
+                name=src["name"],
+                url=src["url"],
+            )
             db.add(new_source)
 
     db.commit()
-    return {"message": f"Signal stack successfully generated for {company.name} ({company.industry})", "new_sources_added": 4}
+    return {
+        "message": f"Signal stack successfully generated for {company.name} ({company.industry})",
+        "new_sources_added": 4,
+    }
 
 
 @app.post("/api/crawl-and-analyze/{company_id}")
@@ -168,7 +188,7 @@ def crawl_and_analyze(company_id: int, db: Session = Depends(get_db)):
                 title=f"Sample Signal from {source.category}",
                 content_snippet=f"Analyzed latest data feed from {source.name} with key strategic metrics.",
                 impact="High",
-                urgency="Medium"
+                urgency="Medium",
             )
             db.add(signal)
 
@@ -236,7 +256,7 @@ Use the following stakeholder interview answers and extracted market signals to 
 10. Source & Interview Confidence Appendix
 """
 
-    candidate_models = ["gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-3.6-flash"]
+    candidate_models = ["gemini-3.5-flash-lite", "gemini-3.6-flash", "gemini-3.8-flash"]
     brief_text = None
     used_model = None
     last_error = None
@@ -255,13 +275,16 @@ Use the following stakeholder interview answers and extracted market signals to 
             continue
 
     if not brief_text:
-        raise HTTPException(status_code=500, detail=f"LLM synthesis failed across all fallback models: {last_error}")
+        raise HTTPException(
+            status_code=500,
+            detail=f"LLM synthesis failed across all fallback models: {last_error}",
+        )
 
     # 4. Save the synthesized brief to SQLite
     brief = models.Brief(
         company_id=company.id,
-        week_date="2026-11-18",
-        brief_content=brief_text
+        week_date=date.today().isoformat(),
+        brief_content=brief_text,
     )
     db.add(brief)
     db.commit()
@@ -273,5 +296,5 @@ Use the following stakeholder interview answers and extracted market signals to 
         "company": company.name,
         "industry": company.industry,
         "interview_responses_used": len([s for s in sessions if s.user_answer]),
-        "brief_content": brief_text
+        "brief_content": brief_text,
     }
